@@ -133,8 +133,14 @@ inline typename BasicQObject<Json>::string_t BasicQObject<Json>::propertyName(in
 
 template<class Json>
 inline std::set<BasicQObject<Json> *> &BasicQObject<Json>::created_objects() {
-    static std::set<BasicQObject*> set;
-    return set;
+    // Intentionally heap-allocated and never freed: this registry has process
+    // lifetime and may be touched by ~BasicQObject during static destruction
+    // (e.g. when a channel and its objects are torn down at program exit). A
+    // function-local object would be destroyed in an unspecified order
+    // relative to those owners, causing a use-after-free in erase(). Leaking
+    // the single set avoids the static-destruction-order fiasco.
+    static std::set<BasicQObject*> *set = new std::set<BasicQObject*>();
+    return *set;
 }
 
 template<class Json>

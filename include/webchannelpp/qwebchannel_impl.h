@@ -26,6 +26,23 @@ inline BasicQWebChannel<Json>::BasicQWebChannel(BasicTransport<json_t> &transpor
 }
 
 template<class Json>
+inline BasicQWebChannel<Json>::~BasicQWebChannel()
+{
+    // connection_made()/unwrapQObject() allocate the BasicQObjects in _objects
+    // with `new` and nothing freed them, so each reconnect leaked the entire
+    // remote object graph. The channel owns these objects, so delete them on
+    // destruction. Objects torn down earlier via the remote "destroyed" signal
+    // remove themselves from _objects first, so this neither double-frees nor
+    // misses any. Take a copy of the pointers because ~BasicQObject mutates the
+    // created_objects() registry (but not _objects).
+    const auto objects = _objects;
+    _objects.clear();
+    for (const auto &kv : objects) {
+        delete kv.second;
+    }
+}
+
+template<class Json>
 inline void BasicQWebChannel<Json>::set_auto_idle(bool enabled)
 {
     if (_autoIdle == enabled) {
