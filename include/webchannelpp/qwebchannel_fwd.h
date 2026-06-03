@@ -85,6 +85,9 @@ public:
     ///        can be invoked when the webchannel has successfully been initialized.
     BasicQWebChannel(BasicTransport<json_t> &transport, InitCallbackHandler initCallback = InitCallbackHandler());
 
+    /// @brief Destroys the webchannel and deletes all objects it created
+    ~BasicQWebChannel();
+
     /// @brief Returns a map of all objects exported by the webchannel
     const std::map<string_t, BasicQObject<json_t>*> &objects() const { return _objects; }
 
