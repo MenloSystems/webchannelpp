@@ -9,6 +9,7 @@
 #ifndef QOBJECT_IMPL_H
 #define QOBJECT_IMPL_H
 
+#include <algorithm>
 #include <list>
 #include <type_traits>
 
@@ -390,7 +391,10 @@ inline void BasicQObject<Json>::invokeSignalCallbacks(int signalName, const std:
     }
 
     for (const auto &conn : connections) {
-        conn.callback(args);
+        // A callback before this one may have disconnected it
+        if (isConnected(signalName, conn.id)) {
+            conn.callback(args);
+        }
     }
 
     if (_destroyAfterSignal) {
@@ -486,11 +490,14 @@ inline unsigned int BasicQObject<Json>::connect(const string_t &signalName, std:
         callback
     };
 
+    const bool firstConnection = __objectSignals__.count(signalIndex) == 0;
     __objectSignals__.insert(std::make_pair(signalIndex, conn));
 
-    if (!isPropertyNotifySignal && !detail::isDestroyedSignal<string_t>(signalName)) {
+    if (firstConnection && !isPropertyNotifySignal
+        && !detail::isDestroyedSignal<string_t>(signalName)) {
         // only required for "pure" signals, handled separately for properties in _propertyUpdate
         // also note that we always get notified about the destroyed signal
+        // the server connects once per signal, however many callbacks there are
         json_t msg {
             { "type", BasicQWebChannelMessageTypes::ConnectToSignal },
             { "object", __id__ },
@@ -527,8 +534,11 @@ inline bool BasicQObject<Json>::disconnect(unsigned int id)
 
     const Signal &sig = sigIt->second;
 
-    if (!sig.isPropertyNotifySignal && __objectSignals__.count(sig.signalIndex) == 0) {
+    if (!sig.isPropertyNotifySignal
+        && !detail::isDestroyedSignal<string_t>(sig.signalName)
+        && __objectSignals__.count(sig.signalIndex) == 0) {
         // only required for "pure" signals, handled separately for properties in propertyUpdate
+        // the server never connected to destroyed for us
         _webChannel->exec(json_t {
             { "type", BasicQWebChannelMessageTypes::DisconnectFromSignal },
             { "object", __id__ },
@@ -537,6 +547,17 @@ inline bool BasicQObject<Json>::disconnect(unsigned int id)
     }
 
     return true;
+}
+
+template<class Json>
+inline bool BasicQObject<Json>::isConnected(int signalIndex,
+                                            unsigned int id) const
+{
+    const auto values = __objectSignals__.equal_range(signalIndex);
+    return std::any_of(values.first, values.second,
+                       [id](const std::pair<const int, Connection> &s) {
+                           return s.second.id == id;
+                       });
 }
 
 template<class Json>

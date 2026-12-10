@@ -13,6 +13,7 @@ add_executable(tst_webchannelpp
     test_custom_json.cpp
     test_messages.cpp
     test_qwebchannel.cpp
+    test_signals.cpp
     )
 target_link_libraries(tst_webchannelpp PRIVATE
     webchannelpp::webchannelpp
