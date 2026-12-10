@@ -12,6 +12,7 @@ endif()
 add_executable(tst_webchannelpp
     main.cpp
     test_custom_json.cpp
+    test_messages.cpp
     test_qwebchannel.cpp
     )
 target_link_libraries(tst_webchannelpp PRIVATE

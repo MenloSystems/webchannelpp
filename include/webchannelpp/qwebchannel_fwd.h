@@ -22,6 +22,20 @@
 namespace WebChannelPP
 {
 
+namespace detail
+{
+/// The member @p key of @p object, or nullptr if there is none
+template<class Json>
+const Json *member(const Json &object, const typename Json::string_t &key)
+{
+    if (!object.is_object()) {
+        return nullptr;
+    }
+    auto it = object.find(key);
+    return it == object.end() ? nullptr : &*it;
+}
+}
+
 /// @brief Abstract transport class.
 ///
 /// The transport calls the registered message handle when a new message arives.
@@ -107,6 +121,13 @@ public:
     /// @brief Explicitly notify the host that the client is idle
     void idle();
 
+    /// @brief Sends a debug message to the host
+    void debug(const json_t &message)
+    {
+        this->send(json_t { { "type", BasicQWebChannelMessageTypes::Debug },
+                            { "data", message } });
+    }
+
 private:
     void connection_made(const json_t &data);
     void message_handler(const json_t &msg);
@@ -118,11 +139,6 @@ private:
     void handle_response(const json_t &message);
     void handle_property_update(const json_t &message);
 
-    void debug(const json_t &message)
-    {
-        this->send(json_t { { "type", BasicQWebChannelMessageTypes::Debug }, { "data", message } });
-    }
-
     friend class BasicQObject<json_t>;
 
     BasicTransport<json_t> &transport;
@@ -132,6 +148,7 @@ private:
     InitCallbackHandler initCallback;
     std::map<unsigned int, CallbackHandler> execCallbacks;
     unsigned int execId = 0;
+    bool _initialized = false;
     bool propertyCachingEnabled = true;
     bool _autoIdle = true;
 };

@@ -9,6 +9,7 @@
 #ifndef QOBJECT_IMPL_H
 #define QOBJECT_IMPL_H
 
+#include <exception>
 #include <list>
 #include <type_traits>
 
@@ -52,10 +53,6 @@ template<class Json>
 inline BasicQObject<Json>::BasicQObject(const string_t &name, const json_t &data, BasicQWebChannel<json_t> *channel)
     : __id__(name), _webChannel(channel)
 {
-    created_objects().insert(this);
-
-    _webChannel->_objects[name] = this;
-
     if (data.count("methods")) {
         for (const json_t &method : data["methods"]) {
             addMethod(method);
@@ -78,6 +75,11 @@ inline BasicQObject<Json>::BasicQObject(const string_t &name, const json_t &data
     if (data.count("enums")) {
         _enums = data["enums"].template get<decltype(_enums)>();
     }
+
+    // Register only after parsing: malformed data throws above, and the
+    // channel must not keep an object that was never constructed
+    created_objects().insert(this);
+    _webChannel->_objects[name] = this;
 }
 
 template<class Json>
@@ -238,7 +240,12 @@ inline Json BasicQObject<Json>::unwrapQObject(const json_t &response) {
         return obj;
     }
 
-    const string_t objectId = response["id"];
+    if (!response["id"].is_string()) {
+        std::cerr << "Cannot unwrap QObject with invalid id "
+                  << response["id"] << std::endl;
+        return json_t();
+    }
+    const string_t objectId = response["id"].template get<string_t>();
 
     auto it = _webChannel->_objects.find(objectId);
     if (it != _webChannel->_objects.end()) {
@@ -250,7 +257,14 @@ inline Json BasicQObject<Json>::unwrapQObject(const json_t &response) {
         return json_t();
     }
 
-    BasicQObject *qObject = new BasicQObject( objectId, response["data"], _webChannel );
+    BasicQObject *qObject = nullptr;
+    try {
+        qObject = new BasicQObject(objectId, response["data"], _webChannel);
+    } catch (const std::exception &e) {
+        std::cerr << "Cannot unwrap QObject " << objectId
+                  << " with invalid data: " << e.what() << std::endl;
+        return json_t();
+    }
 
     qObject->connect("destroyed", [qObject]() {
         auto it = qObject->_webChannel->_objects.find(qObject->id());
