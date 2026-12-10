@@ -138,6 +138,7 @@ private:
     void handle_signal(const json_t &message);
     void handle_response(const json_t &message);
     void handle_property_update(const json_t &message);
+    void update_properties(const json_t &updates);
 
     friend class BasicQObject<json_t>;
 

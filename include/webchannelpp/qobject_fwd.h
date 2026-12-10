@@ -170,6 +170,7 @@ private:
     */
     void invokeSignalCallbacks(int signalName, const std::vector<json_t> &args);
     bool isConnected(int signalIndex, unsigned int id) const;
+    void disconnectLocally(int signalIndex, unsigned int id);
     void signalEmitted(int signalName, const json_t &signalArgs);
 
     friend void from_json<>(const json_t &j, BasicQObject<json_t> *&o);
