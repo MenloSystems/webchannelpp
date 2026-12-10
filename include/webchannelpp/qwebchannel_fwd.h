@@ -62,6 +62,10 @@ struct json_unwrap
     explicit json_unwrap(const Json &j) : _json(j) {}
     const Json &json() const { return _json; }
 
+    /// The JSON value itself. Without it, the conversion to const Json&
+    /// is ambiguous.
+    operator const Json &() const { return _json; }
+
     template<class T>
     operator T() { return _json.template get<T>(); }
 };

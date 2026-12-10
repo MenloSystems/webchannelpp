@@ -329,3 +329,32 @@ TEST_CASE("an empty map stays an empty map")
     CHECK(c.object("chatserver")->property("userList").json()
           == json::object());
 }
+
+/**
+ * @scenario Callbacks that take JSON values
+ * @given An initialized channel
+ * @when  A method call and a signal connection use callbacks that take
+ *        const json references, and the result and the signal arrive
+ * @then  The callbacks get the JSON values
+ */
+TEST_CASE("callbacks may take const json references")
+{
+    // GIVEN: The chat server object.
+    Channel c;
+    QObject *chatserver = c.object("chatserver");
+    std::vector<json> seen;
+
+    // WHEN: Both callbacks take const json&, and the server answers.
+    chatserver->invoke("login", "bob",
+                       [&](const json &result) { seen.push_back(result); });
+    chatserver->connect("newMessage",
+                        [&](const json &time, const json &text) {
+                            seen.push_back({ time, text });
+                        });
+    c.answerLastCall(true);
+    c.transport.receive(signal("chatserver", NewMessageIndex,
+                               { "12:00", "hi" }));
+
+    // THEN: The callbacks got the values.
+    CHECK(seen == std::vector<json> { true, { "12:00", "hi" } });
+}
