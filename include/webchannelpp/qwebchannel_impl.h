@@ -282,8 +282,8 @@ inline void BasicQWebChannel<Json>::update_properties(const json_t &updates)
                 sigs && sigs->is_object() ? *sigs : none,
                 properties && properties->is_object() ? *properties : none);
         } else {
-            std::cerr << "Unhandled property updates: " << *object
-                      << std::endl;
+            std::cerr << "Unhandled property updates: " << *object << "::"
+                      << (properties ? *properties : json_t()) << std::endl;
         }
     }
 }
