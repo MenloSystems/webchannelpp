@@ -37,6 +37,15 @@ constexpr int NewMessageIndex = 5;
 constexpr int DestroyedIndex = 6;
 constexpr int UserListChangedIndex = 7;
 
+/// Object data whose property lacks its notify signal and its value
+inline json malformedObject()
+{
+    json data = chatserver();
+    data["properties"] =
+        json::array({ json::array({ UserListIndex, "userList" }) });
+    return data;
+}
+
 /// A transport that keeps what the channel sends
 class FakeTransport : public WebChannelPP::Transport
 {
@@ -142,6 +151,22 @@ struct Channel : PendingChannel
     QObject *object(const std::string &name) const
     {
         return channel->object(name);
+    }
+
+    /// Lets a method call return the new object @p id
+    QObject *receiveObject(const std::string &id)
+    {
+        object("chatserver")->invoke("login", {}, [](const json &) {});
+        transport.receive(response(transport.last(MsgType::InvokeMethod)["id"],
+                                   wrappedObject(id)));
+        return object(id);
+    }
+
+    /// Answers the last method call with @p data
+    void answerLastCall(const json &data)
+    {
+        transport.receive(
+            response(transport.last(MsgType::InvokeMethod)["id"], data));
     }
 };
 

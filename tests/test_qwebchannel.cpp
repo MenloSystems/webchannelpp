@@ -215,7 +215,7 @@ TEST_CASE("a method call passes the response to the callback")
         "login", { "bob" },
         [&](const json &result) { results.push_back(result); }));
     const json msg = c.transport.last(MsgType::InvokeMethod);
-    c.transport.receive(response(msg["id"], true));
+    c.answerLastCall(true);
 
     // THEN: The call carried the argument, and the callback got the result.
     CHECK(msg["method"] == LoginIndex);
@@ -259,8 +259,7 @@ TEST_CASE("returned objects are unwrapped")
     });
 
     // WHEN: The response holds the object room1.
-    c.transport.receive(response(c.transport.last(MsgType::InvokeMethod)["id"],
-                                 wrappedObject("room1")));
+    c.answerLastCall(wrappedObject("room1"));
 
     // THEN: room1 exists, and the callback got it.
     REQUIRE(results.size() == 1);
@@ -278,10 +277,7 @@ TEST_CASE("the destroyed signal unregisters the object")
 {
     // GIVEN: room1 came with a response.
     Channel c;
-    c.object("chatserver")->invoke("login", {}, [](const json &) {});
-    c.transport.receive(response(c.transport.last(MsgType::InvokeMethod)["id"],
-                                 wrappedObject("room1")));
-    REQUIRE(c.object("room1") != nullptr);
+    REQUIRE(c.receiveObject("room1") != nullptr);
 
     // WHEN: room1 is destroyed.
     c.transport.receive(signal("room1", DestroyedIndex));
