@@ -1,14 +1,18 @@
 /*
  * This file is part of WebChannel++.
- * Copyright (C) 2018, Menlo Systems GmbH
+ * Copyright (C) 2018 - 2026, Menlo Systems GmbH
  * License: Dual-licensed under LGPLv3 and GPLv2+
  */
 
 #ifndef ASIO_TRANSPORT_H
 #define ASIO_TRANSPORT_H
 
+#include <array>
 #include <functional>
-#include <vector>
+#include <iostream>
+#include <string>
+#include <utility>
+
 #include <asio.hpp>
 
 #include "qwebchannel_fwd.h"
@@ -16,62 +20,100 @@
 namespace WebChannelPP
 {
 
-class AsioTransport : public Transport
+/// @brief A transport over a connected TCP socket of the standalone asio
+///        library. Each message is one line of JSON.
+///
+/// Reading starts when the channel registers its message handler. The
+/// handler runs in the thread that runs the io_context of the socket.
+/// send() writes synchronously.
+///
+/// The transport must outlive its pending reads: close the socket and let
+/// the io_context finish them before the transport goes away.
+template<class Json = nlohmann::json>
+class BasicAsioTransport : public BasicTransport<Json>
 {
-    asio::ip::tcp::socket &m_socket;
-    std::vector<char> m_buffer;
-    message_handler m_handler;
 public:
-    explicit AsioTransport(asio::ip::tcp::socket &socket)
+    using message_handler = typename BasicTransport<Json>::message_handler;
+    using close_handler = std::function<void()>;
+
+    explicit BasicAsioTransport(asio::ip::tcp::socket &socket)
         : m_socket(socket)
     {
-        std::cout << "Created Asio Adapter" << std::endl;
-        async_read_more();
     }
 
-    void async_read_more()
+    void send(const Json &message) override
     {
-        using namespace std::placeholders;
-        m_socket.async_read_some(asio::null_buffers(), std::bind(&AsioTransport::read_some, this, _1, _2));
-    }
-
-    void read_some(const asio::error_code &/*err*/, std::size_t /* nybtes */)
-    {
-        std::vector<char> temp(m_socket.available());
-        m_socket.read_some(asio::buffer(temp));
-        m_buffer.insert(m_buffer.end(), temp.begin(), temp.end());
-
-        process_messages();
-
-        async_read_more();
-    }
-
-    void send(const std::string &s) override
-    {
-        m_socket.write_some(asio::buffer(s + "\n"));
+        const std::string line = message.dump() + "\n";
+        asio::write(m_socket, asio::buffer(line));
     }
 
     void register_message_handler(message_handler handler) override
     {
         m_handler = std::move(handler);
+        if (!m_reading) {
+            m_reading = true;
+            read_more();
+        }
+    }
+
+    /// @brief Sets @p handler to run when the connection closes or fails.
+    ///        Pass it on to BasicQWebChannel::connection_closed().
+    void set_close_handler(close_handler handler)
+    {
+        m_closeHandler = std::move(handler);
+    }
+
+private:
+    void read_more()
+    {
+        m_socket.async_read_some(
+            asio::buffer(m_chunk),
+            [this](const asio::error_code &error, std::size_t bytes) {
+                on_read(error, bytes);
+            });
+    }
+
+    void on_read(const asio::error_code &error, std::size_t bytes)
+    {
+        if (error) {
+            m_reading = false;
+            if (m_closeHandler) {
+                m_closeHandler();
+            }
+            return;
+        }
+
+        m_buffer.append(m_chunk.data(), bytes);
+        process_messages();
+        read_more();
     }
 
     void process_messages()
     {
-        for (auto it = std::find(m_buffer.begin(), m_buffer.end(), '\n');
-             it != m_buffer.end();
-             it = std::find(m_buffer.begin(), m_buffer.end(), '\n'))
-        {
-            std::string msg(m_buffer.data(), std::distance(m_buffer.begin(), it));
-            it++;
-            m_buffer.erase(m_buffer.begin(), it);
+        std::string::size_type end = m_buffer.find('\n');
+        while (end != std::string::npos) {
+            const std::string line = m_buffer.substr(0, end);
+            m_buffer.erase(0, end + 1);
 
-            if (m_handler) {
-                m_handler(msg);
+            const Json message = Json::parse(line, nullptr, false);
+            if (message.is_discarded()) {
+                std::cerr << "Invalid JSON received: " << line << std::endl;
+            } else if (m_handler) {
+                m_handler(message);
             }
+            end = m_buffer.find('\n');
         }
     }
+
+    asio::ip::tcp::socket &m_socket;
+    std::array<char, 4096> m_chunk {};
+    std::string m_buffer;
+    message_handler m_handler;
+    close_handler m_closeHandler;
+    bool m_reading = false;
 };
+
+using AsioTransport = BasicAsioTransport<>;
 
 }
 
