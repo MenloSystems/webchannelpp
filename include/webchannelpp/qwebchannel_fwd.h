@@ -124,16 +124,27 @@ public:
     /// @brief Sends a debug message to the host
     void debug(const json_t &message)
     {
-        this->send(json_t { { "type", BasicQWebChannelMessageTypes::Debug },
+        this->exec(json_t { { "type", BasicQWebChannelMessageTypes::Debug },
                             { "data", message } });
     }
+
+    /// @brief Tells the channel that the transport closed the connection.
+    ///
+    /// The channel then drops the callbacks of pending calls, ignores
+    /// further messages and sends nothing: calls, property writes and
+    /// signal connections fail. A channel does not reconnect; make a new
+    /// one for a new connection.
+    void connection_closed();
+
+    /// @brief Returns whether the connection closed
+    bool closed() const { return _closed; }
 
 private:
     void connection_made(const json_t &data);
     void message_handler(const json_t &msg);
 
     void send(const json_t &o);
-    void exec(json_t data, CallbackHandler callback = CallbackHandler());
+    bool exec(json_t data, CallbackHandler callback = CallbackHandler());
 
     void handle_signal(const json_t &message);
     void handle_response(const json_t &message);
@@ -150,6 +161,7 @@ private:
     std::map<unsigned int, CallbackHandler> execCallbacks;
     unsigned int execId = 0;
     bool _initialized = false;
+    bool _closed = false;
     bool propertyCachingEnabled = true;
     bool _autoIdle = true;
 };
