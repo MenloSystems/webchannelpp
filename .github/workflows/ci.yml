@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} ${{ matrix.compiler }} C++${{ matrix.std }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        compiler: [g++, clang++]
+        std: ["14", "17", "20"]
+        include:
+          - os: macos-latest
+            compiler: clang++
+            std: "17"
+          - os: windows-latest
+            compiler: cl
+            std: "17"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined
+          -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          cmake -S . -B build -G Ninja -DWEBCHANNELPP_BUILD_TESTS=OFF
+          -DCMAKE_INSTALL_PREFIX=${{ runner.temp }}/prefix
+      - run: cmake --install build
+      - run: >
+          cmake -S tests/consumer -B consumer -G Ninja
+          -DCMAKE_PREFIX_PATH=${{ runner.temp }}/prefix
+      - run: cmake --build consumer
+      - run: consumer/consumer
+
+  system-json:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y nlohmann-json3-dev
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DWEBCHANNELPP_USE_SYSTEM_JSON=ON
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
