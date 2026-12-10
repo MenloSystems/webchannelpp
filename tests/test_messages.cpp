@@ -8,6 +8,8 @@
 
 #include <doctest/doctest.h>
 
+#include <vector>
+
 using namespace Fixture;
 
 /**
@@ -81,4 +83,27 @@ TEST_CASE("debug sends a debug message")
 
     // THEN: It went out.
     CHECK(c.transport.last(MsgType::Debug)["data"] == "hello");
+}
+
+/**
+ * @scenario A response id with a signed integer type
+ * @given A pending method call
+ * @when  Its response arrives with the id as a signed integer, as a JSON
+ *        value built in code has it
+ * @then  The callback gets the result
+ */
+TEST_CASE("a response id may be a signed integer")
+{
+    // GIVEN: login() waits for its response.
+    Channel c;
+    std::vector<json> results;
+    c.object("chatserver")->invoke(
+        "login", {}, [&](const json &result) { results.push_back(result); });
+    const json unsignedId = c.transport.last(MsgType::InvokeMethod)["id"];
+
+    // WHEN: The response carries the id as a signed integer.
+    c.transport.receive(response(unsignedId.get<int>(), true));
+
+    // THEN: The callback got the result.
+    CHECK(results == std::vector<json> { true });
 }

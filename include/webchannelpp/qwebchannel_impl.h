@@ -213,7 +213,8 @@ template<class Json>
 inline void BasicQWebChannel<Json>::handle_response(const json_t &message)
 {
     const json_t *id = detail::member(message, "id");
-    if (!id || !id->is_number_unsigned()) {
+    // Parsed JSON has unsigned ids, JSON built in code may have signed ones
+    if (!id || !id->is_number_integer()) {
         std::cerr << "Invalid response message received: " << message
                   << std::endl;
         return;
