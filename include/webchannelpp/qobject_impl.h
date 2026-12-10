@@ -213,7 +213,7 @@ inline Json BasicQObject<Json>::unwrapQObject(const json_t &response) {
     if (!response.is_object() || response.is_null()) {
         return response;
     } else if (!response.count("__QObject*__") || !response.count("id")) {
-        json_t obj;
+        json_t obj = json_t::object();
         for (auto it = response.begin(); it != response.end(); ++it) {
             obj[it.key()] = unwrapQObject(it.value());
         }
