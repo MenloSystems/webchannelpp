@@ -143,6 +143,22 @@ struct Channel : PendingChannel
     {
         return channel->object(name);
     }
+
+    /// Lets a method call return the new object @p id
+    QObject *receiveObject(const std::string &id)
+    {
+        object("chatserver")->invoke("login", {}, [](const json &) {});
+        transport.receive(response(transport.last(MsgType::InvokeMethod)["id"],
+                                   wrappedObject(id)));
+        return object(id);
+    }
+
+    /// Answers the last method call with @p data
+    void answerLastCall(const json &data)
+    {
+        transport.receive(
+            response(transport.last(MsgType::InvokeMethod)["id"], data));
+    }
 };
 
 } // namespace Fixture

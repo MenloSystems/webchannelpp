@@ -64,6 +64,12 @@ inline void BasicQWebChannel<Json>::idle()
 template<class Json>
 inline void BasicQWebChannel<Json>::connection_made(const json_t &data)
 {
+    _initialized = true;
+    if (!data.is_object()) {
+        std::cerr << "Invalid init data received: " << data << std::endl;
+        return;
+    }
+
     for (auto prop = data.begin(); prop != data.end(); ++prop) {
         new BasicQObject<json_t>(prop.key(), prop.value(), this);
     }
@@ -103,19 +109,33 @@ inline void BasicQWebChannel<Json>::send(const json_t &o)
 template<class Json>
 inline void BasicQWebChannel<Json>::message_handler(const json_t &data)
 {
-    switch (data["type"].template get<int>())
+    const json_t *type = detail::member(data, "type");
+    if (!type || !type->is_number_integer()) {
+        std::cerr << "invalid message received: " << data << std::endl;
+        return;
+    }
+
+    const int messageType = type->template get<int>();
+    if (messageType == BasicQWebChannelMessageTypes::Response) {
+        this->handle_response(data);
+        return;
+    }
+
+    if (!_initialized) {
+        // The objects do not exist yet, so nothing can refer to them
+        return;
+    }
+
+    switch (messageType)
     {
     case BasicQWebChannelMessageTypes::QSignal:
         this->handle_signal(data);
-        break;
-    case BasicQWebChannelMessageTypes::Response:
-        this->handle_response(data);
         break;
     case BasicQWebChannelMessageTypes::PropertyUpdate:
         this->handle_property_update(data);
         break;
     default:
-        std::cerr << "invalid message received: " << data << std::endl;;
+        std::cerr << "invalid message received: " << data << std::endl;
         break;
     }
 }
@@ -144,11 +164,24 @@ inline void BasicQWebChannel<Json>::exec(json_t data, CallbackHandler callback)
 template<class Json>
 inline void BasicQWebChannel<Json>::handle_signal(const json_t &message)
 {
-    auto it = this->_objects.find(message["object"].template get<string_t>());
+    const json_t *object = detail::member(message, "object");
+    const json_t *signal = detail::member(message, "signal");
+    if (!object || !object->is_string()
+        || !signal || !signal->is_number_integer()) {
+        std::cerr << "Invalid signal message received: " << message
+                  << std::endl;
+        return;
+    }
+
+    const json_t *args = detail::member(message, "args");
+    auto it = this->_objects.find(object->template get<string_t>());
     if (it != this->_objects.end()) {
-        it->second->signalEmitted(message["signal"].template get<int>(), message.value("args", typename Json::array_t{}));
+        it->second->signalEmitted(
+            signal->template get<int>(),
+            args && args->is_array() ? *args : json_t::array());
     } else {
-        std::cerr << "Unhandled signal: " << message["object"] << "::" << message["signal"] << std::endl;
+        std::cerr << "Unhandled signal: " << *object << "::" << *signal
+                  << std::endl;
     }
 }
 
@@ -156,25 +189,55 @@ inline void BasicQWebChannel<Json>::handle_signal(const json_t &message)
 template<class Json>
 inline void BasicQWebChannel<Json>::handle_response(const json_t &message)
 {
-    if (!message.count("id")) {
-        std::cerr << "Invalid response message received: " << message << std::endl;
+    const json_t *id = detail::member(message, "id");
+    if (!id || !id->is_number_unsigned()) {
+        std::cerr << "Invalid response message received: " << message
+                  << std::endl;
         return;
     }
 
-    this->execCallbacks[message["id"].template get<int>()](message["data"]);
-    this->execCallbacks.erase(message["id"].template get<int>());
+    auto it = this->execCallbacks.find(id->template get<unsigned int>());
+    if (it == this->execCallbacks.end()) {
+        std::cerr << "Response to an unknown call received: " << message
+                  << std::endl;
+        return;
+    }
+
+    const json_t *data = detail::member(message, "data");
+    it->second(data ? *data : json_t());
+    this->execCallbacks.erase(id->template get<unsigned int>());
 }
 
 
 template<class Json>
 inline void BasicQWebChannel<Json>::handle_property_update(const json_t &message)
 {
-    for (const json_t &data : message["data"]) {
-        auto it = this->_objects.find(data["object"].template get<string_t>());
+    const json_t *updates = detail::member(message, "data");
+    if (!updates || !updates->is_array()) {
+        std::cerr << "Invalid property update received: " << message
+                  << std::endl;
+        return;
+    }
+
+    for (const json_t &data : *updates) {
+        const json_t *object = detail::member(data, "object");
+        const json_t *sigs = detail::member(data, "signals");
+        const json_t *properties = detail::member(data, "properties");
+        if (!object || !object->is_string()) {
+            std::cerr << "Invalid property update received: " << data
+                      << std::endl;
+            continue;
+        }
+
+        auto it = this->_objects.find(object->template get<string_t>());
         if (it != this->_objects.end()) {
-            it->second->propertyUpdate(data["signals"], data["properties"]);
+            const json_t none = json_t::object();
+            it->second->propertyUpdate(
+                sigs && sigs->is_object() ? *sigs : none,
+                properties && properties->is_object() ? *properties : none);
         } else {
-            std::cerr << "Unhandled property updates: " << data["object"] << "::" << data["properties"] << std::endl;
+            std::cerr << "Unhandled property updates: " << *object
+                      << std::endl;
         }
     }
 
