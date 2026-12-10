@@ -10,6 +10,7 @@ endif()
 
 add_executable(tst_webchannelpp
     main.cpp
+    test_close.cpp
     test_custom_json.cpp
     test_errors.cpp
     test_messages.cpp

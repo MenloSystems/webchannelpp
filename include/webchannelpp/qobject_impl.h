@@ -341,14 +341,12 @@ inline bool BasicQObject<Json>::invoke(const string_t &name, std::vector<json_t>
         { "object", __id__ },
     };
 
-    _webChannel->exec(msg, [this, callback](const json_t &response) {
+    return _webChannel->exec(msg, [this, callback](const json_t &response) {
         json_t result = unwrapQObject(response);
         if (callback) {
             callback(result);
         }
     });
-
-    return true;
 }
 
 template<class Json>
@@ -420,12 +418,17 @@ inline json_unwrap<Json> BasicQObject<Json>::property(const string_t &name) cons
 }
 
 template<class Json>
-inline void BasicQObject<Json>::set_property(const string_t &name, const json_t &value)
+inline bool BasicQObject<Json>::set_property(const string_t &name, const json_t &value)
 {
+    if (_webChannel->closed()) {
+        return false;
+    }
+
     auto it = _properties.find(name);
     if (it == _properties.end()) {
-        std::cerr << "Property " << __id__ << "::" << name << " not found.";
-        return;
+        std::cerr << "Property " << __id__ << "::" << name << " not found."
+                  << std::endl;
+        return false;
     }
 
     if (_webChannel->propertyCachingEnabled) {
@@ -444,7 +447,7 @@ inline void BasicQObject<Json>::set_property(const string_t &name, const json_t 
         { "object", __id__ },
     };
 
-    _webChannel->exec(msg);
+    return _webChannel->exec(msg);
 }
 
 template<class Json>
@@ -475,6 +478,10 @@ unsigned int BasicQObject<Json>::connect_impl(const string_t &signalName, Callab
 template<class Json>
 inline unsigned int BasicQObject<Json>::connect(const string_t &signalName, std::function<void (const std::vector<json_t> &)> callback)
 {
+    if (_webChannel->closed()) {
+        return 0;
+    }
+
     auto it = _qsignals.find(signalName);
     if (it == _qsignals.end()) {
         std::cerr << "Signal " << __id__ << "::" << signalName << " not found";
