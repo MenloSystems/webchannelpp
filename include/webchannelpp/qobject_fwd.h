@@ -169,6 +169,7 @@ private:
     * Invokes all callbacks for the given signalname. Also works for property notify callbacks.
     */
     void invokeSignalCallbacks(int signalName, const std::vector<json_t> &args);
+    bool isConnected(int signalIndex, unsigned int id) const;
     void signalEmitted(int signalName, const json_t &signalArgs);
 
     friend void from_json<>(const json_t &j, BasicQObject<json_t> *&o);
