@@ -35,6 +35,17 @@ bool isDestroyedSignal(const T &signalName)
     return signalName == "destroyed" || signalName == "destroyed()" ||
             signalName == "destroyed(QObject*)";
 }
+
+/*
+ * Element @p index of a JSON array. A literal int index would pick the
+ * object key overload of operator[] when the string type of the JSON type
+ * compares with integers, so the index is always a size_type.
+ */
+template<class Json>
+const Json &element(const Json &array, typename Json::size_type index)
+{
+    return array.at(index);
+}
 }
 
 template<class Json>
@@ -155,28 +166,34 @@ inline BasicQObject<Json> *BasicQObject<Json>::convert(uintptr_t ptr) {
 template<class Json>
 inline void BasicQObject<Json>::addMethod(const json_t &method)
 {
-    _methods[method[0].template get<string_t>()] = method[1].template get<int>();
+    _methods[detail::element(method, 0).template get<string_t>()] =
+        detail::element(method, 1).template get<int>();
 }
 
 template<class Json>
 inline void BasicQObject<Json>::bindGetterSetter(const json_t &propertyInfo)
 {
-    int propertyIndex = propertyInfo[0];
-    string_t propertyName = propertyInfo[1];
-    json_t notifySignalData = propertyInfo[2];
+    const int propertyIndex =
+        detail::element(propertyInfo, 0).template get<int>();
+    const string_t propertyName =
+        detail::element(propertyInfo, 1).template get<string_t>();
+    const json_t &notifySignalData = detail::element(propertyInfo, 2);
 
     // initialize property cache with current value
     // NOTE: if this is an object, it is not directly unwrapped as it might
     // reference other BasicQObject that we do not know yet
-    __propertyCache__[propertyIndex] = propertyInfo[3];
+    __propertyCache__[propertyIndex] = detail::element(propertyInfo, 3);
 
-    if (notifySignalData.size() > 0) {
-        if (notifySignalData[0].is_number() && notifySignalData[0].template get<int>() == 1) {
+    if (notifySignalData.is_array() && notifySignalData.size() > 1) {
+        json_t signalName = detail::element(notifySignalData, 0);
+        if (signalName.is_number() && signalName.template get<int>() == 1) {
             // signal name is optimized away, reconstruct the actual name
-            notifySignalData[0] = propertyName + "Changed";
+            signalName = propertyName + "Changed";
         }
-        addSignal(notifySignalData, true);
-        _propertyNotifySignalMap[propertyIndex] = notifySignalData[0];
+        const json_t &signalIndex = detail::element(notifySignalData, 1);
+        addSignal(json_t::array({ signalName, signalIndex }), true);
+        _propertyNotifySignalMap[propertyIndex] =
+            signalName.template get<string_t>();
     }
 
     _properties[propertyName] = propertyIndex;
@@ -185,8 +202,9 @@ inline void BasicQObject<Json>::bindGetterSetter(const json_t &propertyInfo)
 template<class Json>
 inline void BasicQObject<Json>::addSignal(const json_t &signalData, bool isPropertyNotifySignal)
 {
-    string_t signalName = signalData[0];
-    int signalIndex = signalData[1];
+    const string_t signalName =
+        detail::element(signalData, 0).template get<string_t>();
+    const int signalIndex = detail::element(signalData, 1).template get<int>();
 
     // If a signal already exists, only allow replacing it with a signal
     // of the same "kind". Otherwise, we might replace a property notify signal
