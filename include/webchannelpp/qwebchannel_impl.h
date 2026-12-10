@@ -155,9 +155,16 @@ inline void BasicQWebChannel<Json>::exec(json_t data, CallbackHandler callback)
         return;
     }
 
-    data["id"] = this->execId++;
-    this->execCallbacks[data["id"].template get<int>()] = callback;
-    this->send(data);
+    const unsigned int id = this->execId++;
+    data["id"] = id;
+    this->execCallbacks[id] = callback;
+    try {
+        this->send(data);
+    } catch (...) {
+        // No response will come
+        this->execCallbacks.erase(id);
+        throw;
+    }
 }
 
 
@@ -203,9 +210,12 @@ inline void BasicQWebChannel<Json>::handle_response(const json_t &message)
         return;
     }
 
+    // Forget the call first: the callback may throw
+    const CallbackHandler callback = std::move(it->second);
+    this->execCallbacks.erase(it);
+
     const json_t *data = detail::member(message, "data");
-    it->second(data ? *data : json_t());
-    this->execCallbacks.erase(id->template get<unsigned int>());
+    callback(data ? *data : json_t());
 }
 
 
@@ -219,7 +229,26 @@ inline void BasicQWebChannel<Json>::handle_property_update(const json_t &message
         return;
     }
 
-    for (const json_t &data : *updates) {
+    try {
+        update_properties(*updates);
+    } catch (...) {
+        // The server waits for idle before it sends further updates
+        if (_autoIdle) {
+            idle();
+        }
+        throw;
+    }
+
+    if (_autoIdle) {
+        idle();
+    }
+}
+
+
+template<class Json>
+inline void BasicQWebChannel<Json>::update_properties(const json_t &updates)
+{
+    for (const json_t &data : updates) {
         const json_t *object = detail::member(data, "object");
         const json_t *sigs = detail::member(data, "signals");
         const json_t *properties = detail::member(data, "properties");
@@ -239,10 +268,6 @@ inline void BasicQWebChannel<Json>::handle_property_update(const json_t &message
             std::cerr << "Unhandled property updates: " << *object
                       << std::endl;
         }
-    }
-
-    if (_autoIdle) {
-        idle();
     }
 }
 
