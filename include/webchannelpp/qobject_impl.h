@@ -518,7 +518,13 @@ inline unsigned int BasicQObject<Json>::connect(const string_t &signalName, std:
             { "signal", signalIndex },
         };
 
-        _webChannel->exec(msg);
+        try {
+            _webChannel->exec(msg);
+        } catch (...) {
+            // The caller gets no id to disconnect with
+            disconnectLocally(signalIndex, conn.id);
+            throw;
+        }
     }
 
     return conn.id;
@@ -561,6 +567,21 @@ inline bool BasicQObject<Json>::disconnect(unsigned int id)
     }
 
     return true;
+}
+
+template<class Json>
+inline void BasicQObject<Json>::disconnectLocally(int signalIndex,
+                                                  unsigned int id)
+{
+    const auto values = __objectSignals__.equal_range(signalIndex);
+    const auto it = std::find_if(
+        values.first, values.second,
+        [id](const std::pair<const int, Connection> &s) {
+            return s.second.id == id;
+        });
+    if (it != values.second) {
+        __objectSignals__.erase(it);
+    }
 }
 
 template<class Json>
