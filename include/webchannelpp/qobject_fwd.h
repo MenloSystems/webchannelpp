@@ -56,7 +56,8 @@ class BasicQObject
         std::function<void(const std::vector<json_t> &args)> callback;
     };
 
-    static constexpr int PropertyChangedSignalId = -1;
+    // An enum, so that C++14 needs no definition outside the class
+    enum : int { PropertyChangedSignalId = -1 };
 
     string_t __id__;
 
