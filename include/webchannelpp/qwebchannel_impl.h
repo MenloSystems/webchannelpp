@@ -64,6 +64,13 @@ inline void BasicQWebChannel<Json>::idle()
 }
 
 template<class Json>
+inline void BasicQWebChannel<Json>::connection_closed()
+{
+    _closed = true;
+    execCallbacks.clear();
+}
+
+template<class Json>
 inline void BasicQWebChannel<Json>::connection_made(const json_t &data)
 {
     _initialized = true;
@@ -90,7 +97,7 @@ inline void BasicQWebChannel<Json>::connection_made(const json_t &data)
         initCallback(this);
     }
 
-    if (_autoIdle) {
+    if (_autoIdle && !_closed) {
         idle();
     }
 }
@@ -117,6 +124,10 @@ inline void BasicQWebChannel<Json>::send(const json_t &o)
 template<class Json>
 inline void BasicQWebChannel<Json>::message_handler(const json_t &data)
 {
+    if (_closed) {
+        return;
+    }
+
     const json_t *type = detail::member(data, "type");
     if (!type || !type->is_number_integer()) {
         std::cerr << "invalid message received: " << data << std::endl;
@@ -150,17 +161,21 @@ inline void BasicQWebChannel<Json>::message_handler(const json_t &data)
 
 
 template<class Json>
-inline void BasicQWebChannel<Json>::exec(json_t data, CallbackHandler callback)
+inline bool BasicQWebChannel<Json>::exec(json_t data, CallbackHandler callback)
 {
+    if (_closed) {
+        return false;
+    }
+
     if (!callback) {
         // if no callback is given, send directly
         this->send(data);
-        return;
+        return true;
     }
 
     if (data.count("id")) {
         std::cerr << "Cannot exec message with property \"id\": " << data << std::endl;
-        return;
+        return false;
     }
 
     const unsigned int id = this->execId++;
@@ -173,6 +188,7 @@ inline void BasicQWebChannel<Json>::exec(json_t data, CallbackHandler callback)
         this->execCallbacks.erase(id);
         throw;
     }
+    return true;
 }
 
 

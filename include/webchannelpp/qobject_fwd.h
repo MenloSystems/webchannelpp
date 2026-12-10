@@ -120,6 +120,8 @@ public:
 
     /// @brief Invokes a method `name` with specified arguments `args`. If one argument is callable,
     ///        it is used as the callback when the method call has finished.
+    /// @return Whether the call was sent. It is not without such a method
+    ///         or after the connection closed.
     template<class... Args>
     bool invoke(const string_t &name, Args&& ...args);
     /// @brief Invokes a method `name` with specified arguments `args`. `callback` is invoked when the method call has finished.
@@ -134,7 +136,8 @@ public:
     template<class T>
     unsigned int connect(const string_t &name, T &&callback);
     /// @brief Connects `callback` to the signal `name`.
-    /// @return The connection id.
+    /// @return The connection id, or 0 without such a signal or after the
+    ///         connection closed.
     unsigned int connect(const string_t &signalName, std::function<void(const std::vector<json_t> &)> callback);
 
     /// @brief Breaks the connection with identifier `id`.
@@ -143,7 +146,8 @@ public:
     /// @brief Gets the value of property `name`
     json_unwrap<json_t> property(const string_t &name) const;
     /// @brief Sets the value of property `name` to `value`
-    void set_property(const string_t &name, const json_t &value);
+    /// @return Whether the new value was sent
+    bool set_property(const string_t &name, const json_t &value);
 
     string_t id() const { return __id__; }
 
