@@ -9,6 +9,7 @@
 #ifndef QOBJECT_IMPL_H
 #define QOBJECT_IMPL_H
 
+#include <algorithm>
 #include <list>
 #include <type_traits>
 
@@ -34,6 +35,17 @@ bool isDestroyedSignal(const T &signalName)
 {
     return signalName == "destroyed" || signalName == "destroyed()" ||
             signalName == "destroyed(QObject*)";
+}
+
+/*
+ * Element @p index of a JSON array. A literal int index would pick the
+ * object key overload of operator[] when the string type of the JSON type
+ * compares with integers, so the index is always a size_type.
+ */
+template<class Json>
+const Json &element(const Json &array, typename Json::size_type index)
+{
+    return array.at(index);
 }
 }
 
@@ -155,28 +167,34 @@ inline BasicQObject<Json> *BasicQObject<Json>::convert(uintptr_t ptr) {
 template<class Json>
 inline void BasicQObject<Json>::addMethod(const json_t &method)
 {
-    _methods[method[0].template get<string_t>()] = method[1].template get<int>();
+    _methods[detail::element(method, 0).template get<string_t>()] =
+        detail::element(method, 1).template get<int>();
 }
 
 template<class Json>
 inline void BasicQObject<Json>::bindGetterSetter(const json_t &propertyInfo)
 {
-    int propertyIndex = propertyInfo[0];
-    string_t propertyName = propertyInfo[1];
-    json_t notifySignalData = propertyInfo[2];
+    const int propertyIndex =
+        detail::element(propertyInfo, 0).template get<int>();
+    const string_t propertyName =
+        detail::element(propertyInfo, 1).template get<string_t>();
+    const json_t &notifySignalData = detail::element(propertyInfo, 2);
 
     // initialize property cache with current value
     // NOTE: if this is an object, it is not directly unwrapped as it might
     // reference other BasicQObject that we do not know yet
-    __propertyCache__[propertyIndex] = propertyInfo[3];
+    __propertyCache__[propertyIndex] = detail::element(propertyInfo, 3);
 
-    if (notifySignalData.size() > 0) {
-        if (notifySignalData[0].is_number() && notifySignalData[0].template get<int>() == 1) {
+    if (notifySignalData.is_array() && notifySignalData.size() > 1) {
+        json_t signalName = detail::element(notifySignalData, 0);
+        if (signalName.is_number() && signalName.template get<int>() == 1) {
             // signal name is optimized away, reconstruct the actual name
-            notifySignalData[0] = propertyName + "Changed";
+            signalName = propertyName + "Changed";
         }
-        addSignal(notifySignalData, true);
-        _propertyNotifySignalMap[propertyIndex] = notifySignalData[0];
+        const json_t &signalIndex = detail::element(notifySignalData, 1);
+        addSignal(json_t::array({ signalName, signalIndex }), true);
+        _propertyNotifySignalMap[propertyIndex] =
+            signalName.template get<string_t>();
     }
 
     _properties[propertyName] = propertyIndex;
@@ -185,8 +203,9 @@ inline void BasicQObject<Json>::bindGetterSetter(const json_t &propertyInfo)
 template<class Json>
 inline void BasicQObject<Json>::addSignal(const json_t &signalData, bool isPropertyNotifySignal)
 {
-    string_t signalName = signalData[0];
-    int signalIndex = signalData[1];
+    const string_t signalName =
+        detail::element(signalData, 0).template get<string_t>();
+    const int signalIndex = detail::element(signalData, 1).template get<int>();
 
     // If a signal already exists, only allow replacing it with a signal
     // of the same "kind". Otherwise, we might replace a property notify signal
@@ -213,7 +232,7 @@ inline Json BasicQObject<Json>::unwrapQObject(const json_t &response) {
     if (!response.is_object() || response.is_null()) {
         return response;
     } else if (!response.count("__QObject*__") || !response.count("id")) {
-        json_t obj;
+        json_t obj = json_t::object();
         for (auto it = response.begin(); it != response.end(); ++it) {
             obj[it.key()] = unwrapQObject(it.value());
         }
@@ -322,14 +341,12 @@ inline bool BasicQObject<Json>::invoke(const string_t &name, std::vector<json_t>
         { "object", __id__ },
     };
 
-    _webChannel->exec(msg, [this, callback](const json_t &response) {
+    return _webChannel->exec(msg, [this, callback](const json_t &response) {
         json_t result = unwrapQObject(response);
         if (callback) {
             callback(result);
         }
     });
-
-    return true;
 }
 
 template<class Json>
@@ -372,7 +389,10 @@ inline void BasicQObject<Json>::invokeSignalCallbacks(int signalName, const std:
     }
 
     for (const auto &conn : connections) {
-        conn.callback(args);
+        // A callback before this one may have disconnected it
+        if (isConnected(signalName, conn.id)) {
+            conn.callback(args);
+        }
     }
 
     if (_destroyAfterSignal) {
@@ -398,12 +418,17 @@ inline json_unwrap<Json> BasicQObject<Json>::property(const string_t &name) cons
 }
 
 template<class Json>
-inline void BasicQObject<Json>::set_property(const string_t &name, const json_t &value)
+inline bool BasicQObject<Json>::set_property(const string_t &name, const json_t &value)
 {
+    if (_webChannel->closed()) {
+        return false;
+    }
+
     auto it = _properties.find(name);
     if (it == _properties.end()) {
-        std::cerr << "Property " << __id__ << "::" << name << " not found.";
-        return;
+        std::cerr << "Property " << __id__ << "::" << name << " not found."
+                  << std::endl;
+        return false;
     }
 
     if (_webChannel->propertyCachingEnabled) {
@@ -422,7 +447,7 @@ inline void BasicQObject<Json>::set_property(const string_t &name, const json_t 
         { "object", __id__ },
     };
 
-    _webChannel->exec(msg);
+    return _webChannel->exec(msg);
 }
 
 template<class Json>
@@ -453,6 +478,10 @@ unsigned int BasicQObject<Json>::connect_impl(const string_t &signalName, Callab
 template<class Json>
 inline unsigned int BasicQObject<Json>::connect(const string_t &signalName, std::function<void (const std::vector<json_t> &)> callback)
 {
+    if (_webChannel->closed()) {
+        return 0;
+    }
+
     auto it = _qsignals.find(signalName);
     if (it == _qsignals.end()) {
         std::cerr << "Signal " << __id__ << "::" << signalName << " not found";
@@ -468,11 +497,14 @@ inline unsigned int BasicQObject<Json>::connect(const string_t &signalName, std:
         callback
     };
 
+    const bool firstConnection = __objectSignals__.count(signalIndex) == 0;
     __objectSignals__.insert(std::make_pair(signalIndex, conn));
 
-    if (!isPropertyNotifySignal && !detail::isDestroyedSignal<string_t>(signalName)) {
+    if (firstConnection && !isPropertyNotifySignal
+        && !detail::isDestroyedSignal<string_t>(signalName)) {
         // only required for "pure" signals, handled separately for properties in _propertyUpdate
         // also note that we always get notified about the destroyed signal
+        // the server connects once per signal, however many callbacks there are
         json_t msg {
             { "type", BasicQWebChannelMessageTypes::ConnectToSignal },
             { "object", __id__ },
@@ -509,8 +541,11 @@ inline bool BasicQObject<Json>::disconnect(unsigned int id)
 
     const Signal &sig = sigIt->second;
 
-    if (!sig.isPropertyNotifySignal && __objectSignals__.count(sig.signalIndex) == 0) {
+    if (!sig.isPropertyNotifySignal
+        && !detail::isDestroyedSignal<string_t>(sig.signalName)
+        && __objectSignals__.count(sig.signalIndex) == 0) {
         // only required for "pure" signals, handled separately for properties in propertyUpdate
+        // the server never connected to destroyed for us
         _webChannel->exec(json_t {
             { "type", BasicQWebChannelMessageTypes::DisconnectFromSignal },
             { "object", __id__ },
@@ -519,6 +554,17 @@ inline bool BasicQObject<Json>::disconnect(unsigned int id)
     }
 
     return true;
+}
+
+template<class Json>
+inline bool BasicQObject<Json>::isConnected(int signalIndex,
+                                            unsigned int id) const
+{
+    const auto values = __objectSignals__.equal_range(signalIndex);
+    return std::any_of(values.first, values.second,
+                       [id](const std::pair<const int, Connection> &s) {
+                           return s.second.id == id;
+                       });
 }
 
 template<class Json>

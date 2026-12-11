@@ -16,7 +16,7 @@
 #ifndef WEBCHANNELPP_USE_GLOBAL_JSON
 #include "nlohmann/json.hpp"
 #else
-#include <json.hpp>
+#include <nlohmann/json.hpp>
 #endif
 #include "qwebchannel_fwd.h"
 
@@ -56,7 +56,8 @@ class BasicQObject
         std::function<void(const std::vector<json_t> &args)> callback;
     };
 
-    static constexpr int PropertyChangedSignalId = -1;
+    // An enum, so that C++14 needs no definition outside the class
+    enum : int { PropertyChangedSignalId = -1 };
 
     string_t __id__;
 
@@ -120,6 +121,8 @@ public:
 
     /// @brief Invokes a method `name` with specified arguments `args`. If one argument is callable,
     ///        it is used as the callback when the method call has finished.
+    /// @return Whether the call was sent. It is not without such a method
+    ///         or after the connection closed.
     template<class... Args>
     bool invoke(const string_t &name, Args&& ...args);
     /// @brief Invokes a method `name` with specified arguments `args`. `callback` is invoked when the method call has finished.
@@ -134,7 +137,8 @@ public:
     template<class T>
     unsigned int connect(const string_t &name, T &&callback);
     /// @brief Connects `callback` to the signal `name`.
-    /// @return The connection id.
+    /// @return The connection id, or 0 without such a signal or after the
+    ///         connection closed.
     unsigned int connect(const string_t &signalName, std::function<void(const std::vector<json_t> &)> callback);
 
     /// @brief Breaks the connection with identifier `id`.
@@ -143,7 +147,8 @@ public:
     /// @brief Gets the value of property `name`
     json_unwrap<json_t> property(const string_t &name) const;
     /// @brief Sets the value of property `name` to `value`
-    void set_property(const string_t &name, const json_t &value);
+    /// @return Whether the new value was sent
+    bool set_property(const string_t &name, const json_t &value);
 
     string_t id() const { return __id__; }
 
@@ -169,6 +174,7 @@ private:
     * Invokes all callbacks for the given signalname. Also works for property notify callbacks.
     */
     void invokeSignalCallbacks(int signalName, const std::vector<json_t> &args);
+    bool isConnected(int signalIndex, unsigned int id) const;
     void signalEmitted(int signalName, const json_t &signalArgs);
 
     friend void from_json<>(const json_t &j, BasicQObject<json_t> *&o);

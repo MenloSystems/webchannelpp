@@ -16,11 +16,25 @@
 #ifndef WEBCHANNELPP_USE_GLOBAL_JSON
 #include "nlohmann/json.hpp"
 #else
-#include <json.hpp>
+#include <nlohmann/json.hpp>
 #endif
 
 namespace WebChannelPP
 {
+
+namespace detail
+{
+/// The member @p key of @p object, or nullptr if there is none
+template<class Json>
+const Json *member(const Json &object, const typename Json::string_t &key)
+{
+    if (!object.is_object()) {
+        return nullptr;
+    }
+    auto it = object.find(key);
+    return it == object.end() ? nullptr : &*it;
+}
+}
 
 /// @brief Abstract transport class.
 ///
@@ -47,6 +61,10 @@ struct json_unwrap
     json_unwrap() : _json(NullJson) {}
     explicit json_unwrap(const Json &j) : _json(j) {}
     const Json &json() const { return _json; }
+
+    /// The JSON value itself. Without it, the conversion to const Json&
+    /// is ambiguous.
+    operator const Json &() const { return _json; }
 
     template<class T>
     operator T() { return _json.template get<T>(); }
@@ -107,21 +125,35 @@ public:
     /// @brief Explicitly notify the host that the client is idle
     void idle();
 
+    /// @brief Sends a debug message to the host
+    void debug(const json_t &message)
+    {
+        this->exec(json_t { { "type", BasicQWebChannelMessageTypes::Debug },
+                            { "data", message } });
+    }
+
+    /// @brief Tells the channel that the transport closed the connection.
+    ///
+    /// The channel then drops the callbacks of pending calls, ignores
+    /// further messages and sends nothing: calls, property writes and
+    /// signal connections fail. A channel does not reconnect; make a new
+    /// one for a new connection.
+    void connection_closed();
+
+    /// @brief Returns whether the connection closed
+    bool closed() const { return _closed; }
+
 private:
     void connection_made(const json_t &data);
     void message_handler(const json_t &msg);
 
     void send(const json_t &o);
-    void exec(json_t data, CallbackHandler callback = CallbackHandler());
+    bool exec(json_t data, CallbackHandler callback = CallbackHandler());
 
     void handle_signal(const json_t &message);
     void handle_response(const json_t &message);
     void handle_property_update(const json_t &message);
-
-    void debug(const json_t &message)
-    {
-        this->send(json_t { { "type", BasicQWebChannelMessageTypes::Debug }, { "data", message } });
-    }
+    void update_properties(const json_t &updates);
 
     friend class BasicQObject<json_t>;
 
@@ -132,6 +164,8 @@ private:
     InitCallbackHandler initCallback;
     std::map<unsigned int, CallbackHandler> execCallbacks;
     unsigned int execId = 0;
+    bool _initialized = false;
+    bool _closed = false;
     bool propertyCachingEnabled = true;
     bool _autoIdle = true;
 };
